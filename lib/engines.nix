@@ -99,6 +99,8 @@
 #   `readiness`    probe shape and timing, measured rather than guessed. `path = null` is a TCP
 #                  connect, which is the honest answer for software that documents no health
 #                  endpoint.
+#   `liveness`     an independent restart opinion where the software has one, or absent. A cold
+#                  start budget and a wedged-process budget are not interchangeable.
 #   `credentials`  `<role> = { env, required }`. The role is what the credential IS; which Secret
 #                  holds it and under which key is a value.
 #   `authentication`
@@ -151,9 +153,13 @@
 
       readiness = {
         path = "/healthz";
-        initialDelaySeconds = 5;
-        periodSeconds = 10;
-        timeoutSeconds = 3;
+        periodSeconds = 5;
+        failureThreshold = 24;
+      };
+
+      liveness = {
+        path = "/healthz";
+        periodSeconds = 15;
         failureThreshold = 6;
       };
 
@@ -403,10 +409,19 @@
 
       readiness = {
         path = "/healthcheck";
-        initialDelaySeconds = 3;
-        periodSeconds = 10;
-        timeoutSeconds = 3;
-        failureThreshold = 3;
+        # A caller is already waiting behind the KEDA interceptor during a cold start. The live
+        # deployment has repeatedly established this two-minute budget without either inventing an
+        # initial delay or widening the one-second request timeout.
+        periodSeconds = 5;
+        failureThreshold = 24;
+      };
+
+      liveness = {
+        path = "/healthcheck";
+        # Once warm, six misses fifteen seconds apart distinguish a wedged renderer from a large
+        # chart without turning cold-start latency into a restart loop.
+        periodSeconds = 15;
+        failureThreshold = 6;
       };
 
       credentials = { };
