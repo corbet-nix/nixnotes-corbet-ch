@@ -32,14 +32,22 @@
 # question about NAMES, LISTS and SHAPES. Whether an image repository still exists, and whether a
 # nixpkgs attribute still forces, are facts about the world that change without this repository
 # changing -- see ../experiments/verify-upstream-coordinates.sh.
-{ pkgs, lib ? pkgs.lib }:
+{
+  pkgs,
+  lib ? pkgs.lib,
+}:
 let
   clients = import ../lib/clients.nix { };
   engines = import ../lib/engines.nix { };
 
-  evalWith = selection: (lib.evalModules {
-    modules = [ ../modules/clients.nix { nixnotes.clients = selection; } ];
-  }).config.nixnotes.clients;
+  evalWith =
+    selection:
+    (lib.evalModules {
+      modules = [
+        ../modules/clients.nix
+        { nixnotes.clients = selection; }
+      ];
+    }).config.nixnotes.clients;
 
   empty = evalWith { };
 
@@ -49,7 +57,8 @@ let
   # `evalModules` is lazy: `tryEval` alone forces only WHNF (the attrset exists), never the
   # type-checked value inside. `deepSeq` forces through, which is what actually runs the
   # listOf-enum merge that rejects a name.
-  refuses = selection: group:
+  refuses =
+    selection: group:
     (builtins.tryEval (builtins.deepSeq (evalWith selection).${group} true)).success == false;
 
   ## ---------------------------------------------------------------------
@@ -65,35 +74,53 @@ let
   entriesOfSide = side: lib.filter (e: e.side == side) allEntries;
   stored = s: lib.filter (e: e.store == s) allEntries;
 
-  notNotebooks = lib.concatMap (g: lib.attrValues engines.${g}) [ "streams" "archives" "renderers" ];
+  notNotebooks = lib.concatMap (g: lib.attrValues engines.${g}) [
+    "streams"
+    "archives"
+    "renderers"
+  ];
 
   # The two halves of the option surface: the groups that carry a corpus (and therefore a `state`
   # option and no `replicas`), and the group that carries neither.
-  withCorpus = lib.concatMap (g: lib.attrValues engines.${g}) [ "streams" "notebooks" "archives" ];
+  withCorpus = lib.concatMap (g: lib.attrValues engines.${g}) [
+    "streams"
+    "notebooks"
+    "archives"
+  ];
   stateless = lib.attrValues engines.renderers;
 
   results = {
     # ── The client plane: the floor, which is real ────────────────────────────────────────────
-    "an empty selection resolves to nothing selected" =
-      empty.selected == [ ];
+    "an empty selection resolves to nothing selected" = empty.selected == [ ];
 
     "an empty selection produces empty lists on EVERY plane, not one populated by default" =
-      empty.archPackages == [ ] && empty.aurPackages == [ ]
-      && empty.nixosPackages == [ ] && empty.unavailableOnNixos == [ ]
+      empty.archPackages == [ ]
+      && empty.aurPackages == [ ]
+      && empty.nixosPackages == [ ]
+      && empty.unavailableOnNixos == [ ]
       && empty.binaries == { };
 
-    "every plane a backend reads is actually published" =
-      lib.all (o: empty ? ${o})
-        [ "selected" "archPackages" "aurPackages" "nixosPackages" "unavailableOnNixos" "binaries" ];
+    "every plane a backend reads is actually published" = lib.all (o: empty ? ${o}) [
+      "selected"
+      "archPackages"
+      "aurPackages"
+      "nixosPackages"
+      "unavailableOnNixos"
+      "binaries"
+    ];
 
-    "every catalogue group has a matching selection option on the module" =
-      lib.all (g: empty ? ${g}) clientGroups;
+    "every catalogue group has a matching selection option on the module" = lib.all (
+      g: empty ? ${g}
+    ) clientGroups;
 
     # The client groups are cut along the SAME line as the cluster sides that have a corpus: what
     # you wrote, and what somebody else wrote and you kept. There is deliberately no third group
     # for the renderer -- see lib/clients.nix.
     "the client catalogue is cut along the provenance line, in two groups" =
-      lib.sort (a: b: a < b) clientGroups == [ "links" "notes" ];
+      lib.sort (a: b: a < b) clientGroups == [
+        "links"
+        "notes"
+      ];
 
     # THE TRIPWIRE. Both groups are empty as a STATE: assigning a package to a repository is not
     # this repository's decision, so it claims none. The day one is assigned, this fails -- and the
@@ -111,27 +138,50 @@ let
       lib.intersectLists empty.archPackages empty.aurPackages == [ ];
 
     "every entry names a pacman package, a command, and either a nixpkgs attribute or an explicit null" =
-      lib.all
-        (t: lib.isString (t.arch or null) && t.arch != ""
-          && lib.isString (t.binary or null) && t.binary != ""
-          && t ? nixpkgs && (t.nixpkgs == null || (lib.isString t.nixpkgs && t.nixpkgs != "")))
-        clientEntries;
+      lib.all (
+        t:
+        lib.isString (t.arch or null)
+        && t.arch != ""
+        && lib.isString (t.binary or null)
+        && t.binary != ""
+        && t ? nixpkgs
+        && (t.nixpkgs == null || (lib.isString t.nixpkgs && t.nixpkgs != ""))
+      ) clientEntries;
 
     # ── THE DIRECTION OF THE REFERENCE ────────────────────────────────────────────────────────
     # The cluster catalogue names software, ports, directories and roles; it must never name a
     # PACKAGE. If it did, every reassignment of a package to another repository would break this
     # surface -- and packages get reassigned by somebody who is not reading that file.
-    "no cluster catalogue entry names a client package, in any group" =
-      lib.all (e: !(e ? arch) && !(e ? nixpkgs) && !(e ? binary)) allEntries;
+    "no cluster catalogue entry names a client package, in any group" = lib.all (
+      e: !(e ? arch) && !(e ? nixpkgs) && !(e ? binary)
+    ) allEntries;
 
     # ── The cluster catalogue: the four kinds ─────────────────────────────────────────────────
     "the cluster catalogue holds exactly the four groups the module wires" =
-      lib.sort (a: b: a < b) engineGroups
-      == [ "archives" "notebooks" "renderers" "streams" ];
+      lib.sort (a: b: a < b) engineGroups == [
+        "archives"
+        "notebooks"
+        "renderers"
+        "streams"
+      ];
 
     "every entry names a side and a store, and nothing else is either" =
-      lib.all (e: lib.elem e.side [ "notes" "links" "charts" ]) allEntries
-      && lib.all (e: lib.elem e.store [ "files" "database" "none" ]) allEntries;
+      lib.all (
+        e:
+        lib.elem e.side [
+          "notes"
+          "links"
+          "charts"
+        ]
+      ) allEntries
+      && lib.all (
+        e:
+        lib.elem e.store [
+          "files"
+          "database"
+          "none"
+        ]
+      ) allEntries;
 
     # A group is a KIND; a side is where its bytes come from. The mapping is fixed, and the module
     # reads a namespace from it -- so a stray side on one entry would put a workload in the wrong
@@ -143,16 +193,17 @@ let
 
     # ── THE HOUSE RULE, at the table the option's enum is built from ──────────────────────────
     "every notebook keeps its pages as FILES, and names the format they are in" =
-      lib.all
-        (e: e.store == "files" && lib.isString e.format && e.format != "")
-        (lib.attrValues engines.notebooks)
+      lib.all (e: e.store == "files" && lib.isString e.format && e.format != "") (
+        lib.attrValues engines.notebooks
+      )
       && engines.notebooks != { };
 
     "and the notebook group is the ONLY place a file store is claimed from -- so the enum means what it says" =
       lib.all (e: e.store != "files") notNotebooks;
 
-    "a format is recorded exactly where there is an on-disk format to record" =
-      lib.all (e: (e.format != null) == (e.store == "files")) allEntries;
+    "a format is recorded exactly where there is an on-disk format to record" = lib.all (
+      e: (e.format != null) == (e.store == "files")
+    ) allEntries;
 
     # `store` is what a declaration restates. Its three values have to partition the catalogue or
     # the restatement is answering a question with a gap in it.
@@ -165,11 +216,11 @@ let
 
     # ── The stateless group, which is the reason two option sets exist ────────────────────────
     "the stateless group keeps nothing at all, and is the only group that is not a single writer" =
-      stateless != [ ]
-      && lib.all (e: e.store == "none" && e.state == { } && !e.singleWriter) stateless;
+      stateless != [ ] && lib.all (e: e.store == "none" && e.state == { } && !e.singleWriter) stateless;
 
     "everything with a corpus is a single writer, which is why only one group has a replica count" =
-      lib.all (e: e.singleWriter && e.state != { }) withCorpus;
+      lib.all (e: e.singleWriter && e.state != { })
+        withCorpus;
 
     # ── Egress: the one difference that is a network fact ─────────────────────────────────────
     # The links side exists as a separate namespace BECAUSE of this property, so a fetching entry
@@ -180,13 +231,16 @@ let
 
     # ── Authentication, which is the other property an option surface is built on ─────────────
     "every entry says whether it authenticates its callers, and opt-in auth names the role that switches it on" =
-      lib.all (e: lib.elem e.authentication [ "builtin" "optional" "none" ]) allEntries
-      && lib.all
-        (e: (e.authCredential != null) == (e.authentication == "optional"))
-        allEntries
-      && lib.all
-        (e: e.authCredential == null || (e.credentials ? ${e.authCredential}))
-        allEntries;
+      lib.all (
+        e:
+        lib.elem e.authentication [
+          "builtin"
+          "optional"
+          "none"
+        ]
+      ) allEntries
+      && lib.all (e: (e.authCredential != null) == (e.authentication == "optional")) allEntries
+      && lib.all (e: e.authCredential == null || (e.credentials ? ${e.authCredential})) allEntries;
 
     # The group whose `exposure` enum has no `public` in it is exactly the group that authenticates
     # nobody. If an entry that asks nobody for anything landed in a group that CAN be public, the
@@ -201,14 +255,17 @@ let
     # all. An entry that executes, authenticates nobody, AND could be public would be covered by
     # neither.
     "nothing executes what it is sent while both authenticating nobody and being allowed to be public" =
-      lib.all (e: !e.executes || e.authentication != "none" || lib.elem e stateless) allEntries;
+      lib.all (e: !e.executes || e.authentication != "none" || lib.elem e stateless)
+        allEntries;
 
     # ── The shapes the module renders from ────────────────────────────────────────────────────
-    "every entry is addressable and names a primary port it actually declares" =
-      lib.all (e: e.ports != { } && e.primaryPort != null && (e.ports ? ${e.primaryPort})) allEntries;
+    "every entry is addressable and names a primary port it actually declares" = lib.all (
+      e: e.ports != { } && e.primaryPort != null && (e.ports ? ${e.primaryPort})
+    ) allEntries;
 
-    "a readiness probe only exists where there is a port to probe" =
-      lib.all (e: e.readiness == null || e.ports != { }) allEntries;
+    "a readiness probe only exists where there is a port to probe" = lib.all (
+      e: e.readiness == null || e.ports != { }
+    ) allEntries;
 
     # A null repository would render `:<version>` with no repository in front of it, which is a
     # pull error at the far end of a sync rather than an eval error here.
@@ -216,40 +273,38 @@ let
       lib.all (e: lib.isString e.image && e.image != "" && !(lib.hasInfix ":" e.image)) allEntries
       && lib.all (e: !(e ? version)) allEntries;
 
-    "every state directory names an absolute mount path and says whether it may be written" =
-      lib.all
-        (e: lib.all (s: lib.hasPrefix "/" s.mountPath && lib.isBool s.readOnly) (lib.attrValues e.state))
-        allEntries;
+    "every state directory names an absolute mount path and says whether it may be written" = lib.all (
+      e: lib.all (s: lib.hasPrefix "/" s.mountPath && lib.isBool s.readOnly) (lib.attrValues e.state)
+    ) allEntries;
 
-    "every credential role names the variable it arrives in and whether it is required" =
-      lib.all
-        (e: lib.all
-          (c: lib.isString c.env && c.env != "" && lib.isBool c.required)
-          (lib.attrValues e.credentials))
-        allEntries;
+    "every credential role names the variable it arrives in and whether it is required" = lib.all (
+      e:
+      lib.all (c: lib.isString c.env && c.env != "" && lib.isBool c.required) (
+        lib.attrValues e.credentials
+      )
+    ) allEntries;
 
     # The module JOINS the declaration's origin and this path. A path that did not start with a
     # slash would produce a URL with the host and the path run together.
-    "a public-URL entry names the variable and the path suffix, and the suffix is a path" =
-      lib.all
-        (e: e.publicUrl == null
-          || (lib.isString e.publicUrl.env && e.publicUrl.env != ""
-          && lib.hasPrefix "/" e.publicUrl.path))
-        allEntries;
+    "a public-URL entry names the variable and the path suffix, and the suffix is a path" = lib.all (
+      e:
+      e.publicUrl == null
+      || (lib.isString e.publicUrl.env && e.publicUrl.env != "" && lib.hasPrefix "/" e.publicUrl.path)
+    ) allEntries;
 
-    "every declared dependency says whether the software runs without it" =
-      lib.all
-        (e: lib.all (d: lib.isBool d.required) (lib.attrValues e.dependsOn))
-        allEntries;
+    "every declared dependency says whether the software runs without it" = lib.all (
+      e: lib.all (d: lib.isBool d.required) (lib.attrValues e.dependsOn)
+    ) allEntries;
 
-    "every entry carries a note, and no note is empty" =
-      lib.all (e: lib.isString (e.note or null) && lib.stringLength e.note > 200) allEntries;
+    "every entry carries a note, and no note is empty" = lib.all (
+      e: lib.isString (e.note or null) && lib.stringLength e.note > 200
+    ) allEntries;
   };
 
   failed = lib.attrNames (lib.filterAttrs (_: passed: !passed) results);
 in
-if failed == [ ]
-then pkgs.emptyFile
+if failed == [ ] then
+  pkgs.emptyFile
 else
   throw ''
     nixnotes: clients-eval check failed. Failing assertions:

@@ -29,15 +29,20 @@ let
   cfg = config.nixnotes.clients;
   cat = import ../lib/clients.nix { };
 
-  mkGroup = what: table: lib.mkOption {
-    type = lib.types.listOf (lib.types.enum (lib.attrNames table));
-    default = [ ];
-    description =
-      "Which ${what}. "
-      + (if table == { }
-      then "NOTHING IS CATALOGUED IN THIS GROUP -- it is declared and empty on purpose (see lib/clients.nix), so any selection here is refused."
-      else "Available: ${lib.concatStringsSep ", " (lib.attrNames table)}.");
-  };
+  mkGroup =
+    what: table:
+    lib.mkOption {
+      type = lib.types.listOf (lib.types.enum (lib.attrNames table));
+      default = [ ];
+      description =
+        "Which ${what}. "
+        + (
+          if table == { } then
+            "NOTHING IS CATALOGUED IN THIS GROUP -- it is declared and empty on purpose (see lib/clients.nix), so any selection here is refused."
+          else
+            "Available: ${lib.concatStringsSep ", " (lib.attrNames table)}."
+        );
+    };
 
   # Each resolved entry carries its own catalogue KEY back out as `name` -- without it, everything
   # downstream that needs to say WHICH selection a resolved attrset came from would have to
@@ -58,13 +63,9 @@ let
 in
 {
   options.nixnotes.clients = {
-    notes = mkGroup
-      "clients for the things YOU wrote -- a note service's own command line, or a tool over a directory of pages"
-      cat.notes;
+    notes = mkGroup "clients for the things YOU wrote -- a note service's own command line, or a tool over a directory of pages" cat.notes;
 
-    links = mkGroup
-      "clients for the things SOMEBODY ELSE wrote and you kept -- a command that files a URL into your archive, or reads what you filed"
-      cat.links;
+    links = mkGroup "clients for the things SOMEBODY ELSE wrote and you kept -- a command that files a URL into your archive, or reads what you filed" cat.links;
 
     # ── Computed, read-only ─────────────────────────────────────────────────────────────────────
     selected = lib.mkOption {
@@ -138,11 +139,14 @@ in
 
   config = {
     nixnotes.clients.selected = selected;
-    nixnotes.clients.archPackages = lib.unique (map (t: t.arch) (lib.filter (t: !(fromAur t)) selected));
+    nixnotes.clients.archPackages = lib.unique (
+      map (t: t.arch) (lib.filter (t: !(fromAur t)) selected)
+    );
     nixnotes.clients.aurPackages = lib.unique (map (t: t.arch) (lib.filter fromAur selected));
     nixnotes.clients.nixosPackages = lib.unique (map (t: t.nixpkgs) (lib.filter hasNixpkgs selected));
-    nixnotes.clients.unavailableOnNixos =
-      lib.unique (map (t: t.name) (lib.filter (t: !(hasNixpkgs t)) selected));
+    nixnotes.clients.unavailableOnNixos = lib.unique (
+      map (t: t.name) (lib.filter (t: !(hasNixpkgs t)) selected)
+    );
     nixnotes.clients.binaries = lib.listToAttrs (map (t: lib.nameValuePair t.name t.binary) selected);
   };
 }

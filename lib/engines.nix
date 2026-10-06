@@ -147,7 +147,10 @@
       ports.http = 5230;
       primaryPort = "http";
 
-      state.data = { mountPath = "/var/opt/memos"; readOnly = false; };
+      state.data = {
+        mountPath = "/var/opt/memos";
+        readOnly = false;
+      };
 
       env = { };
       args = [ ];
@@ -226,7 +229,10 @@
       ports.http = 3000;
       primaryPort = "http";
 
-      state.space = { mountPath = "/space"; readOnly = false; };
+      state.space = {
+        mountPath = "/space";
+        readOnly = false;
+      };
 
       env = { };
       args = [ ];
@@ -239,7 +245,10 @@
         failureThreshold = 6;
       };
 
-      credentials.login = { env = "SB_USER"; required = false; };
+      credentials.login = {
+        env = "SB_USER";
+        required = false;
+      };
       authentication = "optional";
       authCredential = "login";
       executes = true;
@@ -295,7 +304,10 @@
       ports.http = 3000;
       primaryPort = "http";
 
-      state.archives = { mountPath = "/data/data"; readOnly = false; };
+      state.archives = {
+        mountPath = "/data/data";
+        readOnly = false;
+      };
 
       env = {
         # Correctness, not policy. The software's own default for this variable is a RELATIVE
@@ -315,9 +327,18 @@
       };
 
       credentials = {
-        database = { env = "DATABASE_URL"; required = true; };
-        session = { env = "NEXTAUTH_SECRET"; required = true; };
-        searchKey = { env = "MEILI_MASTER_KEY"; required = false; };
+        database = {
+          env = "DATABASE_URL";
+          required = true;
+        };
+        session = {
+          env = "NEXTAUTH_SECRET";
+          required = true;
+        };
+        searchKey = {
+          env = "MEILI_MASTER_KEY";
+          required = false;
+        };
       };
       authentication = "builtin";
       authCredential = null;
@@ -332,8 +353,12 @@
       };
 
       dependsOn = {
-        sql = { required = true; };
-        search = { required = false; };
+        sql = {
+          required = true;
+        };
+        search = {
+          required = false;
+        };
       };
 
       note = ''

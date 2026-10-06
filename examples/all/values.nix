@@ -25,7 +25,9 @@
 
   # A cluster fact the app grammar refuses to guess: which node holds the directories that
   # node-path state lives on. Set once here instead of on every workload.
-  nixk3s.appPlatform.hostPathNodeSelector = { "kubernetes.io/hostname" = "example-node"; };
+  nixk3s.appPlatform.hostPathNodeSelector = {
+    "kubernetes.io/hostname" = "example-node";
+  };
 
   # The band model, with the layout a consumer would supply. Every value is invented: the model
   # ships no band, no base and no binding, because which category owns which run of the number
@@ -80,7 +82,10 @@
     state.space.hostPath = "/example/state/wiki";
     # Its authentication is OPT-IN. Without this the module refuses any exposure past `internal`,
     # because the failure is not an outage: it works perfectly, for everybody who finds it.
-    credentials.login = { secret = "example-notes-secrets"; key = "wikiLogin"; };
+    credentials.login = {
+      secret = "example-notes-secrets";
+      key = "wikiLogin";
+    };
   };
 
   # The archive, on the other side of the line: everything in it was written by somebody else and
@@ -106,8 +111,14 @@
     # is a value, so it arrives here rather than from the catalogue.
     env.MEILI_HOST = "http://example-search.example-links.svc.cluster.local:7700";
     credentials = {
-      database = { secret = "example-links-secrets"; key = "databaseUrl"; };
-      session = { secret = "example-links-secrets"; key = "sessionSecret"; };
+      database = {
+        secret = "example-links-secrets";
+        key = "databaseUrl";
+      };
+      session = {
+        secret = "example-links-secrets";
+        key = "sessionSecret";
+      };
     };
   };
 

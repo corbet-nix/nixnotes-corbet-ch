@@ -26,10 +26,19 @@
     };
   };
 
-  outputs = { self, nixpkgs, nixidy, nixk3s }:
+  outputs =
+    {
+      self,
+      nixpkgs,
+      nixidy,
+      nixk3s,
+    }:
     let
       lib = nixpkgs.lib;
-      forAllSystems = lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
+      forAllSystems = lib.genAttrs [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
       pkgsFor = system: nixpkgs.legacyPackages.${system};
       clusterModule = import ./modules/cluster.nix {
         inherit (nixk3s.lib) mkConsumerModule;
@@ -60,7 +69,8 @@
 
       # `nix flake check` evaluates none of the module outputs on its own, so a green check on this
       # repository without these three files would cover nothing but flake syntax.
-      checks = forAllSystems (system:
+      checks = forAllSystems (
+        system:
         let
           pkgs = pkgsFor system;
 
@@ -123,8 +133,9 @@
           cluster-single-writer-render = import ./checks/cluster-single-writer-render.nix {
             inherit pkgs claimEnv;
           };
-        });
+        }
+      );
 
-      formatter = forAllSystems (system: (pkgsFor system).nixpkgs-fmt);
+      formatter = forAllSystems (system: (pkgsFor system).nixfmt-rfc-style);
     };
 }
