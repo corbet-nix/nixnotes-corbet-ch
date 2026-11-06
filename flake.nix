@@ -20,7 +20,7 @@
     # constructs the exported cluster module. Checks still compose the resulting module through the
     # real grammar and renderer rather than accepting a module that merely mentions `nixk3s.apps`.
     nixk3s = {
-      url = "git+https://git.corbet.ch/corbet-nix/nixk3s-corbet-ch.git?allRefs=1";
+      url = "git+https://git.corbet.ch/corbet-nix/nixk3s-corbet-ch.git";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.nixidy.follows = "nixidy";
     };
