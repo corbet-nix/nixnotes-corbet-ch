@@ -312,8 +312,6 @@ Part of the same independently-usable module family:
   consumes, and the band model its slots answer to.
 - [nixdb](https://git.corbet.ch/corbet-nix/nixdb-corbet-ch) — the database tier. The archive entry
   declares a `sql` dependency; this repository does not run it and does not take it as an input.
-- [nixapps](https://git.corbet.ch/corbet-nix/nixapps-corbet-ch) — ordinary self-hosted applications.
-  It is not a flake input of this repository.
 
 ## Licence
 
