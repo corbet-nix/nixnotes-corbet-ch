@@ -1,311 +1,319 @@
 # nixnotes
 
-**The personal knowledge surface, declared: the things you write down, the things somebody else
-wrote that you decided to keep, and what it takes to be able to find any of it again.**
+nixnotes is the personal-knowledge surface of the nix* family. It catalogues four kinds of
+workload — capture surfaces (`streams`), file-backed notebooks, remote-page archives, and
+stateless renderers — and exposes a nixidy module that declares them into nixk3s's app grammar.
+It also provides host-side client policy for tools that read or write the same corpus.
+Kubernetes rendering is delegated to nixk3s; this repository owns the catalogue knowledge, the
+side and namespace rules, and the checks.
 
-It renders no Kubernetes object of its own. Everything expressible as an app is expressed in
-[nixk3s](https://github.com/corbet-nix/nixk3s-corbet-ch)'s app grammar; what this repository adds
-is the one thing that grammar cannot know — what a note, a saved page and a rendered picture each
-*are*, and what it costs to lose one.
+## Catalogue
 
-## What unites a note and a saved link
+`lib/engines.nix` defines four groups. Each entry records its side, at-rest store, image
+repository, ports, state directories, probes, credentials, and other operational facts.
 
-Not "text you keep". A note is something **you wrote**; a saved link is something **somebody else
-wrote** that you decided to keep. They differ in provenance, and they differ in what losing them
-means. What they share is the only property that matters to the person holding them:
+| Group | Entry | Side | Store | Format | Container port |
+|---|---|---|---|---|---|
+| `streams` | `memos` | `notes` | `database` | — | 5230 |
+| `notebooks` | `silverbullet` | `notes` | `files` | `markdown` | 3000 |
+| `archives` | `linkwarden` | `links` | `database` | — | 3000 |
+| `renderers` | `quickchart` | `charts` | `none` | — | 3400 |
 
-> They are the things you expect to be able to **find again later**.
+The three sides are separate namespaces: `notes` for content its owner wrote, `links` for
+archived remote content, and `charts` for stateless renderers. A workload's side is read from
+the catalogue; it is not a declaration option.
 
-That is a retrieval promise, and it is one subject. The line between them is not a change of
-subject — it is an axis, and the whole repository is organised along it:
+`lib/clients.nix` defines two client groups, `notes` and `links`, and both are empty.
 
-| | you wrote it | somebody else wrote it | nobody wrote it |
+## Flake outputs
+
+| Output | Value |
+|---|---|
+| `nixidyModules.nixnotes`, `nixidyModules.default` | `modules/cluster.nix` |
+| `nixosModules.nixnotes`, `nixosModules.default` | `modules/nixos.nix` |
+| `systemManagerModules.nixnotes`, `systemManagerModules.default` | `modules/clients.nix` |
+| `lib.clientsPolicy` | `modules/clients.nix` |
+| `lib.cluster` | the cluster module |
+| `lib.engines` | `lib/engines.nix` |
+| `lib.clients` | `lib/clients.nix` |
+| `checks.<system>.*` | the four checks described below |
+| `formatter.<system>` | `nixfmt-rfc-style` |
+
+The systems are `x86_64-linux` and `aarch64-linux`.
+
+## Usage
+
+The cluster module is composed into a nixidy environment alongside the nixk3s app grammar.
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixidy.url = "github:arnarg/nixidy";
+
+    nixk3s = {
+      url = "git+https://git.corbet.ch/corbet-nix/nixk3s-corbet-ch.git?allRefs=1";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.nixidy.follows = "nixidy";
+    };
+
+    nixnotes = {
+      url = "git+https://git.corbet.ch/corbet-nix/nixnotes-corbet-ch.git?allRefs=1";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.nixidy.follows = "nixidy";
+      inputs.nixk3s.follows = "nixk3s";
+    };
+  };
+
+  outputs = { self, nixpkgs, nixidy, nixk3s, nixnotes }: {
+    nixidyEnvironments.example = nixidy.lib.mkEnv {
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      modules = [
+        nixk3s.nixidyModules.apps
+        nixk3s.nixidyModules.addressing
+        nixnotes.nixidyModules.default
+        ./values.nix
+      ];
+    };
+
+    nixosConfigurations.host-a = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [ nixnotes.nixosModules.default ];
+    };
+  };
+}
+```
+
+A declaration supplies the fleet facts; the catalogue supplies everything that is knowledge
+about the software.
+
+```nix
+# values.nix — placeholders supplied by the consumer.
+{
+  nixidy.target.repository = "https://example.org/example-org/gitops.git";
+  nixidy.target.branch = "main";
+
+  nixk3s.appPlatform.hostPathNodeSelector = {
+    "kubernetes.io/hostname" = "host-a";
+  };
+
+  nixnotes.platform = {
+    notesNamespace = "example-notes";
+    linksNamespace = "example-links";
+    chartsNamespace = "example-charts";
+    project = "example";
+  };
+
+  nixnotes.streams.jot = {
+    stream = "memos";
+    version = "0.0.0";
+    store = "database";
+    state.data.hostPath = "/srv/state/jot";
+  };
+
+  nixnotes.notebooks.wiki = {
+    notebook = "silverbullet";
+    version = "0.0.0";
+    store = "files";
+    createNamespace = true;
+    state.space.hostPath = "/srv/state/wiki";
+    credentials.login = {
+      secret = "notes-secrets";
+      key = "wikiLogin";
+    };
+  };
+
+  nixnotes.archives.keep = {
+    archive = "linkwarden";
+    version = "0.0.0";
+    store = "database";
+    createNamespace = true;
+    publicUrl = "https://keep.example.org";
+    state.archives.hostPath = "/srv/state/keep";
+    credentials = {
+      database = { secret = "links-secrets"; key = "databaseUrl"; };
+      session = { secret = "links-secrets"; key = "sessionSecret"; };
+    };
+  };
+
+  nixnotes.renderers.charts = {
+    renderer = "quickchart";
+    version = "0.0.0";
+    store = "none";
+    scaling = "scale-to-zero";
+    createNamespace = true;
+  };
+}
+```
+
+On a NixOS host, `nixosModules.default` installs the selected clients. On Arch, the policy
+module publishes package lists for the host's own reconciler:
+
+```nix
+nixarch.packages.pacman = config.nixnotes.clients.archPackages;
+nixarch.packages.aur = config.nixnotes.clients.aurPackages;
+```
+
+## Options
+
+### `nixnotes.platform`
+
+| Option | Type | Default | Purpose |
 |---|---|---|---|
-| **losing it means** | it is **gone** | a re-fetch that **may fail** | nothing |
-| **the store grows at** | typing speed | page weight | it does not |
-| **it dials out** | never | to hosts nobody enumerated | never |
-| **side** | `notes` | `links` | `charts` |
+| `nixnotes.platform.notesNamespace` | string | none (required) | Namespace for content its owner wrote. |
+| `nixnotes.platform.linksNamespace` | string | none (required) | Namespace for archived remote content. |
+| `nixnotes.platform.chartsNamespace` | string | none (required) | Namespace for stateless renderers. |
+| `nixnotes.platform.project` | string | `"default"` | Delivery project for the Applications. |
+| `nixnotes.platform.origin` | string or null | `null` | Declaring origin for nixk3s's band model; when set, workload slots are passed to the addressing layer. |
 
-The middle column's "may fail" is not a footnote — it is the entire reason an archive exists. If
-re-fetching always worked, saving the address would be enough. Full reasoning:
-[`studies/a-saved-link-is-not-a-note.md`](studies/a-saved-link-is-not-a-note.md).
+### Workload options
 
-The third column is the odd one and is included on purpose; see
-[below](#the-fourth-kind-keeps-nothing-and-that-is-the-point).
+Each root is an attribute set keyed by workload name. The selector key and the shared options
+are constructed by nixk3s's `mkConsumerModule`; this module adds `state` to the three stateful
+roots and `replicas` to `renderers`.
 
-## The store is the thing this repository encodes
+Here `<root>` is `streams`, `notebooks`, `archives`, or `renderers`, and `<name>` is the
+workload's attribute name.
 
-**A house rule stands behind the whole design: a notebook must be developer- and AI-facing, which
-means its pages must be plain files on disk that other tools can read.** A database-only store is
-rejected. That is a rule right up until somebody applies it inconsistently, so here it is not a rule
-at all — it is a **definition**, in three places:
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixnotes.streams.<name>.stream` | enum: `memos` | required | Selects the stream catalogue entry. |
+| `nixnotes.notebooks.<name>.notebook` | enum: `silverbullet` | required | Selects the notebook catalogue entry. |
+| `nixnotes.archives.<name>.archive` | enum: `linkwarden` | required | Selects the archive catalogue entry. |
+| `nixnotes.renderers.<name>.renderer` | enum: `quickchart` | required | Selects the renderer catalogue entry. |
+| `nixnotes.<root>.<name>.version` | string | required | Image tag to run. |
+| `nixnotes.<root>.<name>.store` | enum: `files`, `database`, `none` | required | Restates the catalogue's at-rest store; a mismatch fails evaluation. |
+| `nixnotes.<root>.<name>.image` | string or null | `null` | Full image reference override; when unset, the catalogue repository and `version` are used. |
+| `nixnotes.<root>.<name>.slot` | integer or null | `null` | Slot number claimed in the fleet address space. |
+| `nixnotes.<root>.<name>.project` | string | `nixnotes.platform.project` | Delivery project for this workload. |
+| `nixnotes.streams.<name>.exposure`, `nixnotes.notebooks.<name>.exposure`, `nixnotes.archives.<name>.exposure` | enum | factory default | Reachability class. |
+| `nixnotes.renderers.<name>.exposure` | enum: `internal`, `nb` | `internal` | Reachability class; `public` is not a value. |
+| `nixnotes.<root>.<name>.scaling` | enum: `always`, `scale-to-zero` | `always` | Scaling class. |
+| `nixnotes.<root>.<name>.createNamespace` | boolean | `false` | Whether this workload anchors its side's namespace. |
+| `nixnotes.<root>.<name>.adopt` | boolean | `false` | Whether delivery adopts objects already in the cluster. |
+| `nixnotes.<root>.<name>.publicUrl` | string or null | `null` | Origin the software is reached at; the catalogue's required path is appended. |
+| `nixnotes.<root>.<name>.env` | attrs of strings | `{}` | Extra plain environment variables. |
+| `nixnotes.<root>.<name>.args` | list of strings | `[]` | Entrypoint arguments. |
+| `nixnotes.<root>.<name>.credentials` | attrs of `{ secret, key }` | `{}` | Secret references keyed by catalogue credential role. |
+| `nixnotes.<root>.<name>.envFromSecrets` | list of strings | `[]` | Secrets loaded wholesale into the environment. |
+| `nixnotes.streams.<name>.state`, `nixnotes.notebooks.<name>.state`, `nixnotes.archives.<name>.state` | attrs of backing | `{}` | Backing for each catalogue state directory; stateful roots only. |
+| `nixnotes.renderers.<name>.replicas` | positive integer | `1` | Replica count; `renderers` only. |
 
-**1. The option's enum is built from the catalogue.** A notebook *is* a corpus of files with a
-runtime over it, so the `notebook` option's type comes from
-[`lib/engines.nix`](lib/engines.nix)'s notebook table, whose defining property is `store = "files"`.
-Declaring a database-store engine as your notebook is not a refused value — it is not a value.
+`state.<key>` entries:
 
-**2. Every declaration restates its store, and eval fails if it disagrees with the catalogue.**
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixnotes.<root>.<name>.state.<key>.claim` | string or null | `null` | Name of an existing PersistentVolumeClaim. |
+| `nixnotes.<root>.<name>.state.<key>.hostPath` | string or null | `null` | Path on the node instead of a claim. |
+| `nixnotes.<root>.<name>.state.<key>.hostPathType` | enum: `Directory`, `DirectoryOrCreate` | `Directory` | Whether a missing node directory is an error or is created empty. |
 
-```nix
-nixnotes.streams.jot      = { stream = "…";   store = "database"; … };  # only its own software reads this
-nixnotes.notebooks.wiki   = { notebook = "…"; store = "files";    … };  # anything reads this
-nixnotes.renderers.charts = { renderer = "…"; store = "none";     … };  # there is nothing to read
-```
+`credentials.<role>` entries:
 
-One line per workload, and it buys the question the rule is actually about: **a declaration answers,
-on its own, whether anything other than that software can read what it holds.**
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixnotes.<root>.<name>.credentials.<role>.secret` | string | required | Name of an existing Secret. |
+| `nixnotes.<root>.<name>.credentials.<role>.key` | string | required | Key inside that Secret. |
 
-**3. The answer is published as data.** `nixnotes.onDisk` (workload → on-disk format),
-`nixnotes.opaque` and `nixnotes.stateless` partition every declared workload, so a consumer can
-assert on them rather than trust that nothing changed.
-[`studies/a-notebook-is-defined-by-its-store.md`](studies/a-notebook-is-defined-by-its-store.md).
+### Reports
 
-**And "are there files" is not the question.** The archive writes real files — a PDF, a screenshot,
-a text extraction — and is still a `database` store, because those files are named by records in a
-database and neither half is usable alone.
-[`studies/an-archive-with-files-on-disk-is-still-opaque.md`](studies/an-archive-with-files-on-disk-is-still-opaque.md).
+These are read-only values under `nixnotes`.
 
-## The sides are three namespaces, structurally
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixnotes.bySide` | attrs of list of strings | read-only | Side to workload names. |
+| `nixnotes.onDisk` | attrs of strings | read-only | File-backed workload to on-disk format. |
+| `nixnotes.opaque` | list of strings | read-only | Workloads whose content only their own software can read. |
+| `nixnotes.stateless` | list of strings | read-only | Workloads that keep no content. |
+| `nixnotes.egress` | list of strings | read-only | Workloads that fetch remote content. |
+| `nixnotes.dependencies` | attrs of list of strings | read-only | Services a workload needs and this repository does not run. |
+| `nixnotes.slots` | attrs of unsigned integers | read-only | Workload to slot. |
+| `nixnotes.clusterSlots` | attrs of unsigned integers | read-only (factory) | Factory slot report; equal to `slots`. |
+| `nixnotes.renderedByGrammar` | list of strings | read-only (factory) | Workloads rendered through the app grammar. |
+| `nixnotes.renderedDirectly` | list of strings | read-only (factory) | Workloads rendered outside the grammar; empty here. |
+| `nixnotes.notRendered` | list of strings | read-only (factory) | Declared workloads not rendered; empty here. |
 
-Every row of the table above is an operational decision somewhere, and three of them are decisions a
-**namespace** is the handle for: a network policy selects on one, a backup policy selects on one, and
-a Secret set unseals into one. So:
+### Client options
 
-1. **A workload's side is not declarable.** It is read from the catalogue, because where a piece of
-   software's content comes from is a property of the software.
-2. **There is no `namespace` option anywhere.** A workload's namespace is its side's namespace, and
-   the three are defaultless platform options that must differ. The thing that dials the internet
-   cannot be moved next to the thing holding everything you ever wrote, because there is no line to
-   edit.
-3. **A Secret name may not appear on two sides.** Eval fails, naming the Secret and both workloads.
-   The archive fetches pages chosen by whoever pasted a URL and renders them in a headless browser;
-   it must not hold the credential that opens the notebook.
-4. **No namespace may be named after an application in the catalogue.** A namespace named after one
-   of its own tenants cannot hold the second one honestly, and the only fix later is a migration.
+| Option | Type | Default | Purpose |
+|---|---|---|---|
+| `nixnotes.clients.notes` | list of enum (currently empty) | `[]` | Select notes-side clients; no value is accepted while the catalogue is empty. |
+| `nixnotes.clients.links` | list of enum (currently empty) | `[]` | Select links-side clients; no value is accepted while the catalogue is empty. |
+| `nixnotes.clients.selected` | list of attrs | read-only, internal | Resolved catalogue entries for every selection. |
+| `nixnotes.clients.archPackages` | list of strings | read-only | Official Arch repository names. |
+| `nixnotes.clients.aurPackages` | list of strings | read-only | AUR names. |
+| `nixnotes.clients.nixosPackages` | list of strings | read-only | nixpkgs attribute paths. |
+| `nixnotes.clients.unavailableOnNixos` | list of strings | read-only | Selected names with no nixpkgs derivation. |
+| `nixnotes.clients.binaries` | attrs of strings | read-only | Catalogue name to installed command. |
 
-`checks/cluster-eval.nix` asserts the ones that are *unknown options* rather than refusals in a set
-called `structurallyImpossible`, so re-adding any of those options would fail the check.
-`checks/cluster-render.nix` then reads it back off the bytes: nothing belonging to one side is
-rendered into another side's namespace, and neither side's manifests name the other's Secret.
+## Integration with sibling repositories
 
-## What this is
+| Direction | Repository | Role |
+|---|---|---|
+| Flake input | `nixk3s` | App grammar and the `mkConsumerModule` factory used to construct `modules/cluster.nix`. |
+| Flake input | `nixidy` | Environment renderer; used by the checks and by consumers. |
+| Consumed by | none | No sibling nix* flake lists this repository as an input. |
 
-A catalogue and one option namespace, `nixnotes`, like every repository in this family.
+`nixk3s` is a construction-time input: the cluster module defines into `nixk3s.apps` and does not
+render Kubernetes objects itself. Consumers compose `nixk3s.nixidyModules.apps` (and, when the
+band model is in the render, `nixk3s.nixidyModules.addressing`) alongside this module. `nixidy`
+is the renderer.
 
-**[`lib/engines.nix`](lib/engines.nix)** — four groups, because the subject genuinely contains four
-kinds of thing: `streams` (a capture surface — the unit is a short dated note and the promise is
-that writing it down costs seconds), `notebooks` (pages on disk with a runtime over them),
-`archives` (a copy of somebody else's page, kept because the original may not last) and `renderers`
-(a pure function with a URL). Each entry carries its own knowledge: which port it listens on, which
-directories it writes and *which of those are the corpus*, how long a cold start takes before a
-probe means anything, which variable each credential arrives in, whether it authenticates its
-callers at all, and whether it keeps working after a request has been answered.
+The archive catalogue entry declares an abstract `sql` dependency; this repository does not run
+that service and does not take a database repository as an input.
 
-**[`lib/clients.nix`](lib/clients.nix)** — what a person installs on a **host**, cut along the same
-line: `notes` and `links`. **It is empty, and the emptiness is a state rather than a gap.** The
-policy module, both host backends and the checks all exist and resolve; what this repository does
-not do is decide *which* packages, because assigning a package to a repository belongs to whoever
-owns the package set. Adding the first one is one attribute in one file.
+## Checks and tests
 
-```nix
-# Composed into a nixidy environment ALONGSIDE nixk3s's app grammar.
-# Every value below is a fleet fact the consumer supplies; this repository ships none of them.
-nixnotes.platform = {
-  notesNamespace  = "…";   # what you wrote: irreplaceable, and it never dials out
-  linksNamespace  = "…";   # what somebody else wrote: the only side with egress
-  chartsNamespace = "…";   # what keeps nothing
-  project = "…";
-  origin  = "nixnotes";
-};
+`nix flake check` evaluates four checks for each declared system.
 
-nixnotes.streams.jot = {
-  stream = "…"; version = "…"; store = "database"; slot = N; exposure = "nb";
-  state.data.hostPath = "…";
-};
+| Check | What it verifies |
+|---|---|
+| `clients-eval` | Evaluates `modules/clients.nix` through `lib.evalModules`: an empty selection resolves to empty lists on every published plane, both client groups refuse a name, and a tripwire fails if a package is assigned. It also asserts the cluster catalogue's structural invariants: four groups, sides, stores, formats, corpus and state agreement, single-writer, egress, authentication, probes, image coordinates, and notes. |
+| `cluster-eval` | Renders the cluster module through nixk3s and nixidy. An empty surface defines no app; a control with one workload of each kind on all three sides renders; nineteen declarations that must be refused fail; six declarations that must be unknown options fail; three refusal messages are asserted by content. |
+| `cluster-render` | Parses the rendered manifests with `yq` and asserts mounts, backing, update strategies, namespaces, Secret separation, credential references, the joined public URL, ports, probes, scaling, namespace anchors, Service fields, and that only Deployments, Services, Namespaces, and Applications are rendered. |
+| `cluster-single-writer-render` | Replaces the notebook's node path with a claim and asserts the catalogue's `singleWriter` fact still renders `Recreate`, with the claim name preserved. |
 
-nixnotes.notebooks.wiki = {
-  notebook = "…"; version = "…"; store = "files"; slot = N + 1; exposure = "nb";
-  state.space.hostPath = "…";
-  # Its authentication is OPT-IN; anything past `internal` is refused without this.
-  credentials.login = { secret = "…"; key = "…"; };     # by name, never by value
-};
+The checks are wired in `flake.nix` and run through the real grammar and renderer. CI is defined
+by `.forgejo/workflows/ci.yml`, which invokes `bash .ci/run-cached.sh`. The script accepts
+`CHECKS=native,eval,list` or `CHECKS=native,list`; `native` builds the x86_64 checks, `eval`
+evaluates every declared system without building it, and `list` shows the available checks. The
+configured `verify` job selects `native` and `list` on a runner labelled `linux`.
 
-nixnotes.archives.keep = {
-  archive = "…"; version = "…"; store = "database"; slot = N + 2; exposure = "nb";
-  publicUrl = "https://…";                  # ORIGIN only: the path is the catalogue's
-  state.archives.hostPath = "…";
-  credentials = { database = { … }; session = { … }; };
-};
-
-nixnotes.renderers.charts = {
-  renderer = "…"; version = "…"; store = "none"; slot = N + 3;
-  scaling = "scale-to-zero";                # the only workload here where this is right
-  adopt = true;                             # only when taking over objects already in the cluster
-};
-```
-
-## It consumes the app grammar; it does not reimplement Kubernetes
-
-`modules/cluster.nix` is constructed by nixk3s's consumer factory, **defines into `nixk3s.apps`**,
-and renders nothing itself. Import the grammar alongside this module — it is a hard requirement,
-and a version of this module that quietly rendered its own Deployments when the grammar was absent
-would be the second implementation this repository exists to not have.
-
-`nixk3s` is therefore the cluster module's one construction-time input. `nixidy` remains a check
-input, used so `nix flake check` can render the result through the real module system and assert the
-manifests that come out. Host and client modules still take their package set from their consumer.
-
-**Nothing here is rendered below the grammar**, and that is worth stating because the siblings all
-have an escape hatch and this one does not. Every workload in this catalogue is an image with ports
-and directories, so there is no `manifests` option and no `raw` passthrough anywhere in this module:
-the untyped surface of this repository is empty, structurally rather than by discipline. The render
-check asserts it on the output — only Deployments, Services, Namespaces and Applications exist.
-
-## The interlocks
-
-Guards over *relationships*, all of which fail eval rather than warning, because each has a failure
-mode where every object applies cleanly and the delivery tool reports everything healthy:
-
-- **an archive declared `scale-to-zero`** — its work outlives the request that started it, so a
-  request-driven wake front sleeps the pod mid-fetch: the link is saved, the copy never arrives, and
-  nothing reports it. Refused rather than warned about, because the loss is silent, partial and
-  unrecoverable — the source may be gone, which is why you were archiving it.
-  [`studies/an-archive-cannot-scale-to-zero.md`](studies/an-archive-cannot-scale-to-zero.md);
-- **opt-in authentication, reachable, with no credential** — software that only asks for credentials
-  when it is given some works perfectly for everybody who finds it. The declaration is refused past
-  `internal` until the credential role that switches it on is supplied;
-- **a corpus directory left unbacked** — the workload starts, uses the container's own filesystem,
-  reports itself healthy, and is a brand new empty notebook after every restart;
-- **a public URL that is not a bare origin** — the software's own required path is knowledge and is
-  appended by this module, so the classic "every credential is correct and nobody can log in"
-  failure is not writable here;
-- **a credential role the software does not read**, and **a required role that is missing**;
-- **two workloads on one slot**, and **two workloads creating one namespace**.
-
-And the calibration matters as much as the guards: the same `scale-to-zero` option gets a **warning**
-on a capture surface, where nothing is lost and only the product promise is — a cold start defeats
-the entire point of writing something down in three seconds. Judgements get warnings; correctness
-gets refusals.
-
-Which **range** the slot numbers may come from is a different question, answered by nixk3s's band
-model. `nixnotes.platform.origin` is the one switch that hands this surface's slots to it.
-
-## The fourth kind keeps nothing, and that is the point
-
-The `renderers` group is a stateless HTTP renderer: a description goes in, a picture comes out, and
-nothing is kept between two requests. **It is honestly a resting place rather than a perfect fit** —
-nothing in this repository depends on it and it depends on nothing here. It is filed here because
-the artefact it produces is embedded in the pages the notes side holds, and because it needed a
-home; moving it later costs one catalogue group and one namespace option.
-
-What it earns in the meantime is that it makes the axis visible by sitting at the end of it. It is
-the **control case**: a repository about things you expect to find again, containing one thing that
-deliberately keeps nothing, has to say what the other three are *for*. And it inverts in the one
-dimension that is not about storage — it has nothing to lose and no accounts at all, and it executes
-what it is sent, so:
-
-- its `exposure` enum **has no `public` in it**, which is a missing value rather than a guard;
-- it is the **only group with a `replicas` option** — everything with a corpus here is the single
-  writer of it, so a second copy is corruption rather than capacity;
-- it is the **only group with no `state` option** — there is nothing to back.
-
-[`studies/the-stateless-workload-is-the-dangerous-one.md`](studies/the-stateless-workload-is-the-dangerous-one.md).
-
-## Public mechanism, private layout
-
-**No address, no slot number, no band, no namespace value, no node path, no hostname and no domain
-appears anywhere in this repository.** Every one of those is a fleet fact and is a parameter the
-consumer supplies. The three namespace options have *no default* and evaluation fails naming them
-the moment a workload on that side is declared: what a cluster calls these namespaces is a value,
-and a default here would be this repository deciding it.
-
-Nor does it say **which** of these anybody runs. The catalogue describes kinds of software, with
-named products as worked examples; a declaration is what says one is deployed, and declarations live
-where fleet facts live.
-
-What is public is the mechanism: the catalogue, the knowledge in it, the render, the sides and the
-guards.
+`experiments/verify-upstream-coordinates.sh` is a separate manual script. It reads the image
+repositories from `lib/engines.nix` and checks them against their registries; it requires `nix`,
+`jq`, and `skopeo`, and is not part of `nix flake check`.
 
 ## Repository layout
 
 | Path | Purpose |
 |---|---|
-| `flake.nix` | `nixidyModules` (cluster), `nixosModules`/`systemManagerModules` (clients), `lib.*`, `checks`. |
-| `lib/engines.nix` | The cluster catalogue: streams, notebooks, archives, renderers — and the knowledge that makes each run, including what it keeps and who it answers to. |
-| `lib/clients.nix` | The client catalogue: two groups, declared and empty. This repository claims no host package. |
-| `modules/cluster.nix` | The four-root consumer-factory translation: derives each namespace from a side and keeps the store restatement, narrow state vocabulary, credentials, reports and side separation domain-owned. |
-| `modules/clients.nix` | Client policy and the published package lists. Also *is* the Arch backend. |
-| `modules/nixos.nix` | The NixOS backend: force-evaluates every attribute and installs it. |
-| `checks/` | Four checks that really evaluate — see below. |
-| `examples/all/values.nix` | Placeholder values that make the render check real. Nothing in it is a real fleet fact. |
-| `experiments/verify-upstream-coordinates.sh` | Every image coordinate, checked against the registry that serves it. |
-| `studies/` | Written-up findings that changed a decision here. |
-
-## Checks
-
-`nix flake check` runs four, and none of them is syntax-only.
-
-**`clients-eval`** evaluates the client policy module through `lib.evalModules` — an empty selection
-resolves to empty lists on every plane a backend reads, both groups refuse a name, and a **tripwire**
-fails the moment a package is assigned, so the invariants that are vacuous today cannot stay vacuous
-unnoticed. Then the cluster catalogue's own integrity, which is where all the content is: that every
-notebook keeps its pages as files and names the format (**the property the notebook option's enum
-means**), and that no entry outside that group claims a file store; that a format is recorded exactly
-where there is one; that the three stores partition the catalogue; that a corpus is named exactly
-where there is content and every name is a state directory; that the sides follow from the kinds;
-that only the links side fetches remote content; that the group which cannot be public is exactly the
-group that authenticates nobody; that everything with a corpus is a single writer; that every entry
-is addressable, names an image repository and carries no version anywhere.
-
-**`cluster-eval`** renders the module through the real grammar and the real renderer, in both
-directions. The floor (an empty surface defines no app at all), the control (one workload of every
-kind, on all three sides), and then nineteen declarations that must each be **refused** — a store
-restated as something it is not, a database-backed engine declared as a notebook, opt-in
-authentication reachable with no credential, an archive scaled to zero, one Secret named from two
-sides, two sides in one namespace, a namespace named after an application, an unbacked corpus, a
-credential role the software does not read, a public URL carrying a path of its own, the renderer
-declared `public`, two workloads on one slot — against a control that must render. Plus six that are
-not refusals at all but **unknown options**, which is the whole claim of the design. Three refusals
-have their *message* asserted by content, because `tryEval` can only say *that* something was
-refused.
-
-**`cluster-render`** parses the manifests this surface actually produced and asserts them field by
-field: that each corpus is mounted where the software writes it with the backing the declaration
-supplied and a type that refuses to invent an empty one; that the stateless workload has no volumes
-at all and is the only `RollingUpdate` in the render while every single writer is `Recreate`; that a
-side decided every namespace and each one is anchored once with the annotation that stops it being
-cascade-deleted; that no object landed in another side's namespace and neither side's manifests name
-the other's Secret; that the public URL is the joined value; that credentials are `secretKeyRef`s
-and no Secret object is ever rendered; that an optional credential nobody named renders nothing;
-that two workloads listen on the same port number in two different Services, because a port is not
-an identity; that the sleeping workload renders no replica count and its Application ignores the
-field; and that no Service carries a pinned address, an external IP or a node port.
-
-**`cluster-single-writer-render`** replaces the notebook's node path with a claim and proves its
-catalogued `singleWriter` fact still renders `Recreate`. The old translator dropped that fact and
-the main fixture passed only because a node path independently forced the same strategy.
+| `flake.nix` | Flake outputs and the four checks. |
+| `lib/engines.nix` | Cluster catalogue: streams, notebooks, archives, renderers. |
+| `lib/clients.nix` | Client catalogue: notes and links, both empty. |
+| `modules/cluster.nix` | nixidy module constructed by nixk3s's `mkConsumerModule`; defines into `nixk3s.apps`. |
+| `modules/clients.nix` | Client policy and published package lists; also the Arch backend. |
+| `modules/nixos.nix` | NixOS backend; installs the selected packages. |
+| `checks/` | The four checks described above. |
+| `examples/all/values.nix` | Placeholder values used by the render checks. |
+| `experiments/verify-upstream-coordinates.sh` | Manual registry check for image coordinates. |
+| `studies/` | Written-up findings that changed a decision. |
+| `.ci/` | CI check selection and the cached runner script. |
 
 ## Status
 
-**Pre-alpha.** The catalogue's knowledge comes from upstream's own documented deployments and from
-running them — the ports, the mount paths, the probe endpoints and the correctness environment are
-each recorded because getting one of them wrong produces something that looks healthy and is not.
-This repository has not yet replaced any existing declaration of these workloads.
-
-The **client plane is deliberately empty**: the surface exists, both backends exist, and no package
-is claimed.
+The cluster catalogue contains one entry in each of its four groups. The client catalogue and
+both of its groups are empty; the policy module is evaluated by `clients-eval`, and both host
+backends are present, but no host package is claimed.
 
 ## Related projects
 
 Part of the same independently-usable module family:
-[nixk3s](https://github.com/corbet-nix/nixk3s-corbet-ch) (the app grammar this consumes, and the
-band model its slots answer to),
-[nixdb](https://github.com/corbet-nix/nixdb-corbet-ch) (the database tier — the SQL engine the
-archive here names as a dependency and this repository does not run), and
-[nixapps](https://github.com/corbet-nix/nixapps-corbet-ch) (ordinary self-hosted applications,
-which is what everything here would be if this repository had no subject of its own).
 
+- [nixk3s](https://git.corbet.ch/corbet-nix/nixk3s-corbet-ch) — the app grammar this repository
+  consumes, and the band model its slots answer to.
+- [nixdb](https://git.corbet.ch/corbet-nix/nixdb-corbet-ch) — the database tier. The archive entry
+  declares a `sql` dependency; this repository does not run it and does not take it as an input.
+- [nixapps](https://git.corbet.ch/corbet-nix/nixapps-corbet-ch) — ordinary self-hosted applications.
+  It is not a flake input of this repository.
 
 ## Licence
 
