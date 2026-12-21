@@ -94,32 +94,17 @@ let
       lib.mapAttrsToList (_: declaration: declaration.secret) x.w.credentials ++ x.w.envFromSecrets
     );
 
-  probesOf =
-    x:
-    lib.optionalAttrs (x.entry.readiness != null) {
-      readiness = {
-        port = x.entry.primaryPort;
-      }
-      // x.entry.readiness;
-    }
-    // lib.optionalAttrs ((x.entry.liveness or null) != null) {
-      liveness = {
-        port = x.entry.primaryPort;
-      }
-      // x.entry.liveness;
-    };
-
   extendApp =
     x:
     x.app
     // {
-      # These are the three deliberately domain-shaped terms. `state` and `credentials` are
-      # structurally opted out of the common factory vocabulary; public URL rendering is repeated
-      # here so the public catalogue's `{ env, path }` contract remains the sole authority.
+      # These are the three deliberately domain-shaped overrides: `state` and `credentials` are
+      # structurally opted out of the common factory vocabulary, and `env` repeats public URL
+      # rendering so the catalogue's `{ env, path }` contract remains the sole authority.
+      # `probes`, `resources`, and `identity` flow directly from `nixk3s.lib.mkConsumerModule`.
       state = stateOf x;
       secrets = secretsOf x;
       env = x.entry.env // publicUrlOf x // x.w.env;
-      probes = probesOf x;
     };
 
   listNames = names: lib.concatMapStringsSep ", " (name: "`${name}`") names;
@@ -475,6 +460,9 @@ let
     "exposure"
     "scaling"
     "publicUrl"
+    "identity"
+    "probes"
+    "resources"
     "env"
     "args"
   ];

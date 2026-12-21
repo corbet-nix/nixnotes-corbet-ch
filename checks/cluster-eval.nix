@@ -262,6 +262,11 @@ let
     two-workloads-creating-one-namespace = lib.recursiveUpdate good {
       nixnotes.streams.jot.createNamespace = true;
     };
+
+    # `linkwarden` warrants only a readiness probe; budgeting a liveness probe must be refused.
+    probe-budget-on-unwarranted-probe = lib.recursiveUpdate good {
+      nixnotes.archives.keep.probes.liveness.periodSeconds = 20;
+    };
   };
 
   ## ---------------------------------------------------------------------
@@ -340,6 +345,23 @@ let
         };
       }
     )).config;
+
+  tuned = lib.recursiveUpdate good {
+    nixk3s.appPlatform.identities.example-writer = {
+      uid = 1000;
+      gid = 1000;
+    };
+    nixnotes.notebooks.wiki = {
+      identity = "example-writer";
+      resources = {
+        cpuRequest = "20m";
+        memoryRequest = "32Mi";
+      };
+      probes.readiness.initialDelaySeconds = 0;
+    };
+  };
+
+  tunedCfg = (mkEnv tuned).config;
 
   results = {
     # ── The floor ─────────────────────────────────────────────────────────────────────────────
@@ -471,6 +493,18 @@ let
 
     "a probe watches the port the catalogue calls primary, with the software's own timing" =
       goodCfg.nixk3s.apps.wiki.probes.readiness.path == "/.ping"
+      && goodCfg.nixk3s.apps.wiki.probes.readiness.initialDelaySeconds == 5
+      && goodCfg.nixk3s.apps.wiki.probes.readiness.periodSeconds == 10
+      && goodCfg.nixk3s.apps.wiki.probes.readiness.timeoutSeconds == 3
+      && goodCfg.nixk3s.apps.wiki.probes.readiness.failureThreshold == 6
+      && goodCfg.nixk3s.apps.wiki.probes.liveness.path == "/.ping"
+      && goodCfg.nixk3s.apps.wiki.probes.liveness.initialDelaySeconds == 30
+      && goodCfg.nixk3s.apps.wiki.probes.liveness.periodSeconds == 30
+      && goodCfg.nixk3s.apps.wiki.probes.liveness.timeoutSeconds == 5
+      && goodCfg.nixk3s.apps.wiki.probes.liveness.failureThreshold == 6
+      && goodCfg.nixk3s.apps.wiki.probes.startup.path == "/.ping"
+      && goodCfg.nixk3s.apps.wiki.probes.startup.periodSeconds == 5
+      && goodCfg.nixk3s.apps.wiki.probes.startup.failureThreshold == 30
       && goodCfg.nixk3s.apps.jot.probes.readiness.path == "/healthz"
       && goodCfg.nixk3s.apps.jot.probes.readiness.periodSeconds == 5
       && goodCfg.nixk3s.apps.jot.probes.readiness.failureThreshold == 24
@@ -491,6 +525,26 @@ let
       && goodCfg.nixk3s.apps.charts.probes.liveness.failureThreshold == 6
       && goodCfg.nixk3s.apps.keep.probes.readiness.path == null
       && goodCfg.nixk3s.apps.keep.probes.readiness.initialDelaySeconds == 30;
+
+    "resources, identity, and per-workload probe budget overrides flow from the factory" =
+      renders tuned
+      &&
+        tunedCfg.nixk3s.apps.wiki.resources.requests == {
+          cpu = "20m";
+          memory = "32Mi";
+        }
+      && tunedCfg.nixk3s.apps.wiki.resources.limits == { }
+      && tunedCfg.nixk3s.apps.wiki.identity == "example-writer"
+      && tunedCfg.nixk3s.apps.wiki.probes.readiness.initialDelaySeconds == 0
+      && tunedCfg.nixk3s.apps.wiki.probes.readiness.periodSeconds == 10
+      && tunedCfg.nixk3s.apps.wiki.probes.readiness.timeoutSeconds == 3
+      && tunedCfg.nixk3s.apps.wiki.probes.readiness.failureThreshold == 6
+      &&
+        goodCfg.nixk3s.apps.jot.resources == {
+          requests = { };
+          limits = { };
+        }
+      && goodCfg.nixk3s.apps.jot.identity == null;
 
     "adoption is explicit and reaches only the workload that asked for it" =
       goodCfg.nixk3s.apps.charts.adopt

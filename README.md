@@ -192,6 +192,9 @@ workload's attribute name.
 | `nixnotes.<root>.<name>.createNamespace` | boolean | `false` | Whether this workload anchors its side's namespace. |
 | `nixnotes.<root>.<name>.adopt` | boolean | `false` | Whether delivery adopts objects already in the cluster. |
 | `nixnotes.<root>.<name>.publicUrl` | string or null | `null` | Origin the software is reached at; the catalogue's required path is appended. |
+| `nixnotes.<root>.<name>.identity` | string or null | `null` | Role name resolved against `nixk3s.appPlatform.identities`. |
+| `nixnotes.<root>.<name>.probes` | attrs of probe budget | `{}` | Per-cluster probe budget overrides (`periodSeconds`, `failureThreshold`, `timeoutSeconds`, `initialDelaySeconds`) for catalogue-warranted probes. |
+| `nixnotes.<root>.<name>.resources` | submodule (`cpuRequest`, `memoryRequest`, `cpuLimit`, `memoryLimit`) | all `null` | Container resource requests and limits; unset fields emit no resources block. |
 | `nixnotes.<root>.<name>.env` | attrs of strings | `{}` | Extra plain environment variables. |
 | `nixnotes.<root>.<name>.args` | list of strings | `[]` | Entrypoint arguments. |
 | `nixnotes.<root>.<name>.credentials` | attrs of `{ secret, key }` | `{}` | Secret references keyed by catalogue credential role. |
@@ -268,8 +271,8 @@ that service and does not take a database repository as an input.
 | Check | What it verifies |
 |---|---|
 | `clients-eval` | Evaluates `modules/clients.nix` through `lib.evalModules`: an empty selection resolves to empty lists on every published plane, both client groups refuse a name, and a tripwire fails if a package is assigned. It also asserts the cluster catalogue's structural invariants: four groups, sides, stores, formats, corpus and state agreement, single-writer, egress, authentication, probes, image coordinates, and notes. |
-| `cluster-eval` | Renders the cluster module through nixk3s and nixidy. An empty surface defines no app; a control with one workload of each kind on all three sides renders; nineteen declarations that must be refused fail; six declarations that must be unknown options fail; three refusal messages are asserted by content. |
-| `cluster-render` | Parses the rendered manifests with `yq` and asserts mounts, backing, update strategies, namespaces, Secret separation, credential references, the joined public URL, ports, probes, scaling, namespace anchors, Service fields, and that only Deployments, Services, Namespaces, and Applications are rendered. |
+| `cluster-eval` | Renders the cluster module through nixk3s and nixidy. An empty surface defines no app; a control with one workload of each kind on all three sides renders; a tuned case covers `resources`, `identity`, and probe budget overrides; twenty declarations that must be refused fail; six declarations that must be unknown options fail; three refusal messages are asserted by content. |
+| `cluster-render` | Parses the rendered manifests with `yq` and asserts mounts, backing, update strategies, namespaces, Secret separation, credential references, the joined public URL, ports, probes (including liveness/startup probes and budget overrides), resources, pod securityContext (`identity`), scaling, namespace anchors, Service fields, and that only Deployments, Services, Namespaces, and Applications are rendered. |
 | `cluster-single-writer-render` | Replaces the notebook's node path with a claim and asserts the catalogue's `singleWriter` fact still renders `Recreate`, with the claim name preserved. |
 
 The checks are wired in `flake.nix` and run through the real grammar and renderer. CI is defined

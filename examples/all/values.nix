@@ -29,6 +29,11 @@
     "kubernetes.io/hostname" = "example-node";
   };
 
+  nixk3s.appPlatform.identities.example-writer = {
+    uid = 1000;
+    gid = 1000;
+  };
+
   # The band model, with the layout a consumer would supply. Every value is invented: the model
   # ships no band, no base and no binding, because which category owns which run of the number
   # space is the shape of somebody's fleet — and so does this repository.
@@ -79,6 +84,12 @@
     slot = 42;
     exposure = "nb";
     createNamespace = true;
+    identity = "example-writer";
+    resources = {
+      cpuRequest = "20m";
+      memoryRequest = "32Mi";
+    };
+    probes.readiness.initialDelaySeconds = 0;
     state.space.hostPath = "/example/state/wiki";
     # Its authentication is OPT-IN. Without this the module refuses any exposure past `internal`,
     # because the failure is not an outage: it works perfectly, for everybody who finds it.

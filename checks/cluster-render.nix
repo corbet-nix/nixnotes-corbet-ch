@@ -195,6 +195,30 @@ pkgs.runCommand "nixnotes-cluster-render"
     echo "== PROBES ARE THE SOFTWARE'S OWN, INCLUDING WHERE THERE IS NONE TO HAVE =="
     check "the notebook is probed on the one path it does not authenticate" "/.ping" \
       "$(y '.spec.template.spec.containers[0].readinessProbe.httpGet.path' $WIKI_D)"
+    check "the notebook readiness initial delay override of zero is omitted" "null" \
+      "$(y '.spec.template.spec.containers[0].readinessProbe.initialDelaySeconds' $WIKI_D)"
+    check "the notebook readiness period stays the catalogue default" "10" \
+      "$(y '.spec.template.spec.containers[0].readinessProbe.periodSeconds' $WIKI_D)"
+    check "the notebook readiness timeout stays the catalogue default" "3" \
+      "$(y '.spec.template.spec.containers[0].readinessProbe.timeoutSeconds' $WIKI_D)"
+    check "the notebook readiness failure threshold stays the catalogue default" "6" \
+      "$(y '.spec.template.spec.containers[0].readinessProbe.failureThreshold' $WIKI_D)"
+    check "the notebook liveness probe uses the same unauthenticated path" "/.ping" \
+      "$(y '.spec.template.spec.containers[0].livenessProbe.httpGet.path' $WIKI_D)"
+    check "the notebook liveness initial delay" "30" \
+      "$(y '.spec.template.spec.containers[0].livenessProbe.initialDelaySeconds' $WIKI_D)"
+    check "the notebook liveness period" "30" \
+      "$(y '.spec.template.spec.containers[0].livenessProbe.periodSeconds' $WIKI_D)"
+    check "the notebook liveness timeout" "5" \
+      "$(y '.spec.template.spec.containers[0].livenessProbe.timeoutSeconds' $WIKI_D)"
+    check "the notebook liveness failure threshold" "6" \
+      "$(y '.spec.template.spec.containers[0].livenessProbe.failureThreshold' $WIKI_D)"
+    check "the notebook startup probe uses the same unauthenticated path" "/.ping" \
+      "$(y '.spec.template.spec.containers[0].startupProbe.httpGet.path' $WIKI_D)"
+    check "the notebook startup period" "5" \
+      "$(y '.spec.template.spec.containers[0].startupProbe.periodSeconds' $WIKI_D)"
+    check "the notebook startup failure threshold" "30" \
+      "$(y '.spec.template.spec.containers[0].startupProbe.failureThreshold' $WIKI_D)"
     check "the capture surface answers this before any account exists" "/healthz" \
       "$(y '.spec.template.spec.containers[0].readinessProbe.httpGet.path' $JOT_D)"
     check "the renderer's cheap endpoint, not the one that renders a chart" "/healthcheck" \
@@ -218,7 +242,24 @@ pkgs.runCommand "nixnotes-cluster-render"
     check "and a delay sized for its first start" "30" \
       "$(y '.spec.template.spec.containers[0].readinessProbe.initialDelaySeconds' $KEEP_D)"
     check "no liveness probe is synthesized where the catalogue declares none" "null" \
-      "$(y '.spec.template.spec.containers[0].livenessProbe' $WIKI_D)"
+      "$(y '.spec.template.spec.containers[0].livenessProbe' $KEEP_D)"
+
+    echo
+    echo "== RESOURCES AND IDENTITY: rendered only where declared =="
+    check "the notebook CPU request" "20m" \
+      "$(y '.spec.template.spec.containers[0].resources.requests.cpu' $WIKI_D)"
+    check "the notebook memory request" "32Mi" \
+      "$(y '.spec.template.spec.containers[0].resources.requests.memory' $WIKI_D)"
+    check "the notebook emits no limits when unset" "null" \
+      "$(y '.spec.template.spec.containers[0].resources.limits' $WIKI_D)"
+    check "the notebook pod runAsUser comes from the identity role" "1000" \
+      "$(y '.spec.template.spec.securityContext.runAsUser' $WIKI_D)"
+    check "the notebook pod runAsGroup comes from the identity role" "1000" \
+      "$(y '.spec.template.spec.securityContext.runAsGroup' $WIKI_D)"
+    check "the capture surface emits no resources block when unset" "null" \
+      "$(y '.spec.template.spec.containers[0].resources' $JOT_D)"
+    check "the capture surface emits no pod securityContext when identity is unset" "null" \
+      "$(y '.spec.template.spec.securityContext' $JOT_D)"
 
     echo
     echo "== SCALING: the wake front owns the count of the one workload that sleeps =="

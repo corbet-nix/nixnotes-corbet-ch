@@ -102,6 +102,8 @@
 #                  endpoint.
 #   `liveness`     an independent restart opinion where the software has one, or absent. A cold
 #                  start budget and a wedged-process budget are not interchangeable.
+#   `startup`      a first-boot gate where the software has one, or absent. Stops waiting as soon
+#                  as the process answers instead of holding a fixed initial delay.
 #   `credentials`  `<role> = { env, required }`. The role is what the credential IS; which Secret
 #                  holds it and under which key is a value.
 #   `authentication`
@@ -243,6 +245,20 @@
         periodSeconds = 10;
         timeoutSeconds = 3;
         failureThreshold = 6;
+      };
+
+      liveness = {
+        path = "/.ping";
+        initialDelaySeconds = 30;
+        periodSeconds = 30;
+        timeoutSeconds = 5;
+        failureThreshold = 6;
+      };
+
+      startup = {
+        path = "/.ping";
+        periodSeconds = 5;
+        failureThreshold = 30;
       };
 
       credentials.login = {
